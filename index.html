@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>會籍結算系統 V3</title>
+    <style>
+        :root { --primary: #1a73e8; --danger: #d93025; --success: #2e7d32; --bg: #f8f9fa; }
+        body { font-family: -apple-system, system-ui, sans-serif; background: var(--bg); display: flex; justify-content: center; padding: 15px; margin: 0; }
+        .card { background: white; width: 100%; max-width: 450px; border-radius: 20px; padding: 20px; box-shadow: 0 8px 25px rgba(0,0,0,0.08); margin-top: 5px; }
+        h2 { color: var(--primary); text-align: center; margin-bottom: 20px; font-size: 1.4rem; }
+        .input-group { margin-bottom: 12px; }
+        label { display: block; margin-bottom: 5px; font-weight: 600; color: #444; font-size: 14px; }
+        .date-container { display: flex; gap: 8px; }
+        input { width: 100%; padding: 12px; border: 1.5px solid #eee; border-radius: 12px; font-size: 16px; box-sizing: border-box; outline: none; transition: 0.2s; -webkit-appearance: none; }
+        input:focus { border-color: var(--primary); background: #fff; }
+        input[type="date"] { width: 60px; flex-shrink: 0; padding: 8px; cursor: pointer; }
+        .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .result-box { margin-top: 20px; display: none; }
+        .data-card { background: #fff; border: 1px solid #f0f0f0; border-radius: 12px; padding: 15px; margin-bottom: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.02); }
+        .res-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 15px; }
+        .res-val { font-weight: 700; color: #333; }
+        .highlight-blue { color: var(--primary); }
+        .highlight-red { color: var(--danger); }
+        .status-banner { padding: 15px; border-radius: 15px; text-align: center; margin-top: 10px; }
+        .status-price { font-size: 26px; font-weight: 800; margin-top: 5px; }
+        .next-box { background: #fff8e1; border: 1px solid #ffe082; padding: 12px; border-radius: 12px; text-align: center; margin-top: 15px; }
+        .next-date { font-size: 18px; font-weight: 800; color: #f57c00; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>會籍結算 App</h2>
+    
+    <div class="input-group">
+        <label>起始日期 (YYYYMMDD)</label>
+        <div class="date-container">
+            <input type="text" id="dateText" placeholder="例如 20251230" inputmode="numeric">
+            <input type="date" id="datePicker" onchange="syncDate(this)">
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="input-group">
+            <label>會籍總金額</label>
+            <input type="number" id="totalAmount" placeholder="合約總價" inputmode="decimal">
+        </div>
+        <div class="input-group">
+            <label>會籍總月份</label>
+            <input type="number" id="totalMonths" placeholder="總月數" inputmode="numeric">
+        </div>
+    </div>
+
+    <div class="input-group">
+        <label>已繳費用</label>
+        <input type="number" id="paidAmount" placeholder="客戶已付金額" inputmode="decimal">
+    </div>
+
+    <div id="resultDisplay" class="result-box">
+        <div class="data-card">
+            <div class="res-row"><span>平均月費：</span><span class="res-val" id="avgMonthly">$0</span></div>
+            <div class="res-row"><span>經過月份：</span><span class="res-val highlight-blue"><span id="mPassed">0</span> 個月</span></div>
+            <div class="res-row"><span>剩餘月份：</span><span class="res-val"><span id="mLeft">0</span> 個月</span></div>
+            <div class="res-row"><span>已過會費：</span><span class="res-val" id="passedFee">$0</span></div>
+            <div class="res-row" style="margin-bottom:0"><span class="highlight-red">違約金 (20%)：</span><span class="res-val highlight-red" id="penalty">$0</span></div>
+        </div>
+
+        <div id="statusBanner" class="status-banner">
+            <div id="statusLabel" style="font-size: 13px;">結算結果</div>
+            <div id="statusPrice" class="status-price">$0</div>
+        </div>
+
+        <div class="next-box">
+            <div style="font-size: 13px; color: #795548;">下一個 0.5 月跳轉日:</div>
+            <div id="nextPoint" class="next-date">--</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const dateText = document.getElementById('dateText');
+    const datePicker = document.getElementById('datePicker');
+    const inputIds = ['totalAmount', 'totalMonths', 'paidAmount'];
+
+    dateText.addEventListener('input', function() {
+        let v = this.value.replace(/\D/g, '');
+        if (v.length >= 5 && v.length <= 6) v = v.slice(0, 4) + '/' + v.slice(4);
+        else if (v.length >= 7) v = v.slice(0, 4) + '/' + v.slice(4, 6) + '/' + v.slice(6, 8);
+        this.value = v;
+        if (v.length === 10) { datePicker.value = v.replace(/\//g, '-'); calculate(); }
+    });
+
+    function syncDate(el) {
+        if (el.value) { dateText.value = el.value.replace(/-/g, '/'); calculate(); }
+    }
+
+    inputIds.forEach(id => document.getElementById(id).addEventListener('input', calculate));
+
+    function calculate() {
+        const dStr = dateText.value.replace(/\//g, '-');
+        const totalAmt = parseFloat(document.getElementById('totalAmount').value) || 0;
+        const totalM = parseFloat(document.getElementById('totalMonths').value) || 0;
+        const paidAmt = parseFloat(document.getElementById('paidAmount').value) || 0;
+        
+        if (dStr.length !== 10 || totalM <= 0) { document.getElementById('resultDisplay').style.display = 'none'; return; }
+
+        const start = new Date(dStr);
+        const today = new Date();
+        today.setHours(0,0,0,0);
+        start.setHours(0,0,0,0);
+
+        if (isNaN(start.getTime()) || today < start) return;
+
+        let passed = 0, checkDate = new Date(start), cycle = 0;
+        while (checkDate <= today) {
+            passed += 0.5; cycle++;
+            if (cycle % 2 === 1) {
+                checkDate.setDate(checkDate.getDate() + 15);
+            } else {
+                checkDate = new Date(start);
+                checkDate.setMonth(start.getMonth() + (cycle / 2));
+            }
+        }
+
+        const avg = totalAmt / totalM, left = Math.max(0, totalM - passed);
+        const pFee = passed * avg, penalty = avg * left * 0.2, resultAmt = paidAmt - pFee - penalty;
+
+        document.getElementById('mPassed').innerText = passed.toFixed(1);
+        document.getElementById('mLeft').innerText = left.toFixed(1);
+        document.getElementById('avgMonthly').innerText = "$" + avg.toFixed(3);
+        document.getElementById('passedFee').innerText = "$" + Math.round(pFee).toLocaleString();
+        document.getElementById('penalty').innerText = "$" + Math.round(penalty).toLocaleString();
+        
+        const banner = document.getElementById('statusBanner'), pDisp = document.getElementById('statusPrice'), lDisp = document.getElementById('statusLabel');
+        pDisp.innerText = "$" + Math.round(Math.abs(resultAmt)).toLocaleString();
+        if (resultAmt >= 0) {
+            lDisp.innerText = "預計應退還金額"; banner.style.backgroundColor = "#e8f5e9"; pDisp.style.color = "#2e7d32";
+        } else {
+            lDisp.innerText = "客戶仍需補繳金額"; banner.style.backgroundColor = "#ffebee"; pDisp.style.color = "#d93025";
+        }
+        document.getElementById('nextPoint').innerText = checkDate.toLocaleDateString();
+        document.getElementById('resultDisplay').style.display = 'block';
+    }
+</script>
+
+</body>
+</html>
